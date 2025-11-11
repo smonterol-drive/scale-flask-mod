@@ -1,0 +1,92 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: montero-segundo-namespace
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: montero-segundo-configmap
+  namespace: montero-segundo-namespace
+data:
+  app.log: |
+    Un texto de prueba lorem Ipsum
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: montero-segundo-secret
+  namespace: montero-segundo-namespace
+type: Opaque
+stringData:
+  apellido_paterno: Montero
+  apellido_materno: Lizano
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: montero-segundo-deployment
+  namespace: montero-segundo-namespace
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: montero-segundo-scale-flask
+  template:
+    metadata:
+      labels:
+        app: montero-segundo-scale-flask
+    spec:
+      containers:
+        - name: scale-flask
+          image: segundoml/scale-flask:mod1
+          ports:
+            - containerPort: 5000
+          envFrom:
+            - secretRef:
+                name: montero-segundo-secret
+          volumeMounts:
+            - name: log-config
+              mountPath: /var/log/scale-flask
+      volumes:
+        - name: log-config
+          configMap:
+            name: montero-segundo-configmap
+            items:
+              - key: app.log
+                path: app.log
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: montero-segundo-service
+  namespace: montero-segundo-namespace
+spec:
+  type: LoadBalancer
+  selector:
+    app: montero-segundo-scale-flask
+  ports:
+    - port: 80
+      targetPort: 5000
+      protocol: TCP
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: montero-segundo-cronjob
+  namespace: montero-segundo-namespace
+spec:
+  schedule: "*/4 * * * *"  # cada 4 minutos
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: curl-lb
+              image: curlimages/curl:8.10.1
+              args:
+                - /bin/sh
+                - -c
+                # Dentro del clúster, el Service es alcanzable por DNS
+                - curl -sS http://montero-segundo-service:80 || echo "Error al llamar al LoadBalancer"
+          restartPolicy: OnFailure
